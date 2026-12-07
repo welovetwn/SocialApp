@@ -1,0 +1,15 @@
+{
+  "name": "socialapp",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "dotnet run --project src/server/SocialApp.Api --urls http://localhost:5188",
+    "dev:client": "npm.cmd --prefix src/client run dev",
+    "build": "dotnet build SocialApp.sln && npm.cmd --prefix src/client run build",
+    "test": "dotnet test SocialApp.sln && npm.cmd --prefix src/client run test",
+    "publish": "node scripts/publish.mjs",
+    "smoke:production": "node scripts/smoke-production.mjs"
+  }
+}

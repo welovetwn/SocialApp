@@ -1,0 +1,11 @@
+# 在 GearHost CloudSite 設定，不要把真实值寫入 Git。
+# ASP.NET Core 使用雙底線 __ 對應組態階層。
+
+ASPNETCORE_ENVIRONMENT=Production
+Database__Provider=SqlServer
+Database__ApplyMigrations=true
+ConnectionStrings__SqlServer=<GearHost MSSQL connection string>
+
+# 只有在啟用 Google OAuth 時設定：
+Authentication__Google__ClientId=<Google client id>
+Authentication__Google__ClientSecret=<Google client secret>

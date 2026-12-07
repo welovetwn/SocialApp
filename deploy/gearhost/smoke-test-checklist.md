@@ -1,0 +1,22 @@
+# 部署後 Smoke Test Checklist
+
+- [ ] `/health` 回 200。
+- [ ] `/` 顯示 SocialApp 首頁。
+- [ ] `/articles` 直接開啟或重新整理回 200。
+- [ ] 未帶 `X-Requested-With` 的 POST 回 403。
+- [ ] 註冊成功。
+- [ ] 登出成功。
+- [ ] 登入成功。
+- [ ] 個人資料可更新繁體中文內容。
+- [ ] 可建立 draft。
+- [ ] draft 不出現在公開列表。
+- [ ] 可發佈 article。
+- [ ] 可發佈 YouTube/Vimeo vlog。
+- [ ] vlog iframe 正確載入。
+- [ ] 留言成功。
+- [ ] 一層回覆成功。
+- [ ] 第二層回覆被拒絕。
+- [ ] 按讚/取消按讚正常且重複按讚不重複計數。
+- [ ] 追蹤/取消追蹤正常。
+- [ ] following feed 只顯示已追蹤作者內容。
+- [ ] security headers 存在。
