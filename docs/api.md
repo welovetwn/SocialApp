@@ -21,6 +21,15 @@ X-Requested-With: XMLHttpRequest
 { "error": "Missing required anti-CSRF header." }
 ```
 
+- Rate limiting：超出限制回 `429 Too Many Requests`。
+  - `auth` policy：`/api/auth/*`，每 IP 10 次/分鐘。
+  - `content` policy：發文、編輯、封存、留言，每使用者（未登入依 IP）20 次/分鐘。
+
+## Health
+
+- `GET /health`：基本存活檢查，回傳 `Healthy`。
+- `GET /health/db`：受保護的資料庫健康檢查。需要 `X-Health-Key` header 與設定 `HealthCheck:DbAccessKey` 相符，否則回 404；通過時執行 `SELECT 1` 並回 `{ "status": "ok" }`。
+
 ## Auth
 
 ### `POST /api/auth/register`
@@ -120,12 +129,15 @@ Enum 在 JSON 中以字串表示。
 
 ### `GET /api/posts`
 
-查詢公開且已發佈內容。支援 query：
+查詢公開且已發佈內容，採 cursor 分頁。支援 query：
 
 - `kind=Note|Article|Vlog`
 - `tag=<tag-slug>`
 - `author=<handle>`
+- `cursor=<cursor>`：與 feed 相同的不透明分頁字串
 - `take=1-50`
+
+Response 格式同 feed：`{ "items": [...], "nextCursor": string | null }`。
 
 ### `GET /api/posts/mine`
 
@@ -166,6 +178,17 @@ Vlog 的 `embedUrl` 必須是有效的 YouTube 或 Vimeo URL；後端會儲存 c
 
 需要登入且只有作者可操作。此 endpoint 是封存內容，不是實體刪除。
 
+## Tags
+
+### `GET /api/tags`
+
+查詢已發佈內容實際使用的標籤，依使用數量排序。支援 query：
+
+- `q=<關鍵字>`：依標籤名稱或 slug 篩選（不分大小寫），供編輯器 autocomplete 使用
+- `take=1-200`，預設 100
+
+Response：`[{ "name": "Markdown", "slug": "markdown", "postCount": 3 }]`。
+
 ## Social Interaction
 
 ### Comments
@@ -200,8 +223,8 @@ Request：
 
 ### Feeds
 
-- `GET /api/feed/latest?cursor=<ticks>&take=20`：公開最新內容。
-- `GET /api/feed/following?cursor=<ticks>&take=20`：需要登入，只回傳已追蹤作者內容。
+- `GET /api/feed/latest?cursor=<cursor>&take=20`：公開最新內容。
+- `GET /api/feed/following?cursor=<cursor>&take=20`：需要登入，只回傳已追蹤作者內容。
 
 Response：
 
@@ -212,4 +235,4 @@ Response：
 }
 ```
 
-`nextCursor` 為 null 表示沒有更多內容。
+`nextCursor` 為不透明（opaque）字串，由 `(publishedAtTicks, postId)` 編碼而成；客戶端應原樣帶回 `cursor` query 參數，不應自行解讀。`nextCursor` 為 null 表示沒有更多內容；格式不正確的 cursor 會回傳 400。

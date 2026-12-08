@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using SocialApp.Application.Social;
 using SocialApp.Domain.Entities;
@@ -48,6 +49,7 @@ public class CommentsController(
 
     [HttpPost]
     [Authorize]
+    [EnableRateLimiting("content")]
     public async Task<ActionResult<CommentResponse>> Create(Guid postId, CreateCommentRequest request)
     {
         var post = await dbContext.Posts.SingleOrDefaultAsync(item => item.Id == postId && item.Status == PostStatus.Published);

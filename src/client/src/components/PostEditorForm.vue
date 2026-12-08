@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { apiFetch, ApiError, jsonRequest } from '../lib/api'
 import { parseVideoEmbed } from '../lib/videoEmbed'
-import type { PostDetail, PostKind, PostStatus, UpsertPostInput } from '../types/posts'
+import type { PostDetail, PostKind, PostStatus, TagSummary, UpsertPostInput } from '../types/posts'
 import MarkdownContent from './MarkdownContent.vue'
 
 const props = defineProps<{
@@ -21,6 +21,33 @@ const tagsText = ref((props.initialPost?.tags ?? []).map(tag => tag.name).join('
 const status = ref<PostStatus>(props.initialPost?.status ?? 'Draft')
 const isSubmitting = ref(false)
 const errorMessage = ref('')
+
+const tagSuggestions = ref<TagSummary[]>([])
+const tagFragment = computed(() => tagsText.value.split(',').pop()?.trim() ?? '')
+let suggestionTimer: number | undefined
+
+watch(tagFragment, fragment => {
+  globalThis.clearTimeout(suggestionTimer)
+  if (fragment.length === 0) {
+    tagSuggestions.value = []
+    return
+  }
+
+  suggestionTimer = globalThis.setTimeout(async () => {
+    try {
+      tagSuggestions.value = await apiFetch<TagSummary[]>(`/api/tags?q=${encodeURIComponent(fragment)}&take=8`)
+    } catch {
+      tagSuggestions.value = []
+    }
+  }, 200)
+})
+
+function applyTagSuggestion(tag: TagSummary): void {
+  const segments = tagsText.value.split(',')
+  segments[segments.length - 1] = ` ${tag.name}`
+  tagsText.value = segments.join(',').replace(/^ /, '') + ', '
+  tagSuggestions.value = []
+}
 
 const isEditing = computed(() => Boolean(props.initialPost))
 const embedInfo = computed(() => kind.value === 'Vlog' && embedUrl.value ? parseVideoEmbed(embedUrl.value) : null)
@@ -164,8 +191,25 @@ async function submit(): Promise<void> {
       <input
         v-model="tagsText"
         type="text"
+        autocomplete="off"
       >
     </label>
+    <ul
+      v-if="tagSuggestions.length > 0"
+      class="tag-suggestions"
+    >
+      <li
+        v-for="tag in tagSuggestions"
+        :key="tag.slug"
+      >
+        <button
+          type="button"
+          @click="applyTagSuggestion(tag)"
+        >
+          #{{ tag.name }} <small>{{ tag.postCount }} 篇內容</small>
+        </button>
+      </li>
+    </ul>
 
     <label>
       狀態

@@ -11,6 +11,7 @@ import PostList from '../components/PostList.vue'
     <PostList
       kind="Article"
       empty-text="目前還沒有公開文章。"
+      paged
     />
   </section>
 </template>

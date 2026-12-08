@@ -36,6 +36,7 @@ watch(tagSlug, async slug => {
       :key="tagSlug"
       :endpoint="endpoint"
       empty-text="這個標籤目前沒有公開內容。"
+      paged
     />
   </section>
 </template>

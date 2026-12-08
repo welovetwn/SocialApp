@@ -56,5 +56,5 @@ export interface UpsertPostInput {
 
 export interface FeedResponse {
   items: PostListItem[]
-  nextCursor: number | null
+  nextCursor: string | null
 }

@@ -33,4 +33,4 @@ public record FollowStateResponse(
     int FollowerCount,
     int FollowingCount);
 
-public record FeedResponse(IReadOnlyList<PostListItemResponse> Items, long? NextCursor);
+public record FeedResponse(IReadOnlyList<PostListItemResponse> Items, string? NextCursor);

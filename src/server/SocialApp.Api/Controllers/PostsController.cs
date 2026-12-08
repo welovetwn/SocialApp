@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using SocialApp.Application.Posts;
+using SocialApp.Application.Social;
 using SocialApp.Application.Validation;
 using SocialApp.Domain.Entities;
 using SocialApp.Domain.Enums;
@@ -18,10 +20,11 @@ public class PostsController(
 {
     [HttpGet]
     [AllowAnonymous]
-    public async Task<ActionResult<IReadOnlyList<PostListItemResponse>>> GetPublishedPosts(
+    public async Task<ActionResult<FeedResponse>> GetPublishedPosts(
         [FromQuery] PostKind? kind,
         [FromQuery] string? tag,
         [FromQuery] string? author,
+        [FromQuery] string? cursor,
         [FromQuery] int take = 30)
     {
         take = Math.Clamp(take, 1, 50);
@@ -47,18 +50,36 @@ public class PostsController(
                 profile.UserId == post.AuthorId && profile.Handle == normalizedHandle));
         }
 
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            if (!FeedCursor.TryDecode(cursor, out var cursorTime, out var cursorPostId))
+            {
+                return BadRequest(new { error = "分頁 cursor 格式不正確。" });
+            }
+
+            var cursorPostIdText = cursorPostId.ToString();
+            query = query.Where(post =>
+                post.PublishedAt < cursorTime ||
+                (post.PublishedAt == cursorTime && post.Id.ToString().ToLower().CompareTo(cursorPostIdText) < 0));
+        }
+
         var posts = await query
             .AsSplitQuery()
             .OrderByDescending(post => post.PublishedAt)
-            .ThenByDescending(post => post.CreatedAt)
-            .Take(take)
+            .ThenByDescending(post => post.Id.ToString().ToLower())
+            .Take(take + 1)
             .Include(post => post.Likes)
             .Include(post => post.Comments)
             .Include(post => post.PostTags)
                 .ThenInclude(postTag => postTag.Tag)
             .ToListAsync();
 
-        return Ok(await ToListResponsesAsync(posts));
+        var hasMore = posts.Count > take;
+        var page = hasMore ? posts.Take(take).ToList() : posts;
+        var nextCursor = hasMore && page.LastOrDefault()?.PublishedAt is { } publishedAt
+            ? FeedCursor.Encode(publishedAt, page[^1].Id)
+            : null;
+        return Ok(new FeedResponse(await ToListResponsesAsync(page), nextCursor));
     }
 
     [HttpGet("mine")]
@@ -123,6 +144,7 @@ public class PostsController(
 
     [HttpPost]
     [Authorize]
+    [EnableRateLimiting("content")]
     public async Task<ActionResult<PostDetailResponse>> Create(UpsertPostRequest request)
     {
         var validationError = ValidateRequest(request);
@@ -157,13 +179,14 @@ public class PostsController(
 
         dbContext.Posts.Add(post);
         await ReplaceTagsAsync(post, request.Tags);
-        await dbContext.SaveChangesAsync();
+        await SaveChangesWithTagSlugRetryAsync();
 
         return CreatedAtAction(nameof(GetById), new { id = post.Id }, await ToDetailResponseAsync(post));
     }
 
     [HttpPut("{id:guid}")]
     [Authorize]
+    [EnableRateLimiting("content")]
     public async Task<ActionResult<PostDetailResponse>> Update(Guid id, UpsertPostRequest request)
     {
         var validationError = ValidateRequest(request);
@@ -209,13 +232,14 @@ public class PostsController(
         }
 
         await ReplaceTagsAsync(post, request.Tags);
-        await dbContext.SaveChangesAsync();
+        await SaveChangesWithTagSlugRetryAsync();
 
         return Ok(await ToDetailResponseAsync(post));
     }
 
     [HttpDelete("{id:guid}")]
     [Authorize]
+    [EnableRateLimiting("content")]
     public async Task<IActionResult> Archive(Guid id)
     {
         var post = await dbContext.Posts.SingleOrDefaultAsync(item => item.Id == id);
@@ -309,25 +333,74 @@ public class PostsController(
     private async Task ReplaceTagsAsync(Post post, IReadOnlyList<string> tagNames)
     {
         post.PostTags.Clear();
-        var normalizedNames = tagNames
+        var normalized = tagNames
             .Select(tag => tag.Trim())
             .Where(tag => tag.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(name => new { Name = name, Slug = PostSlugger.CreateBaseSlug(name, "tag") })
+            .GroupBy(item => item.Slug)
+            .Select(group => group.First())
             .Take(10)
             .ToList();
 
-        foreach (var tagName in normalizedNames)
+        var slugs = normalized.Select(item => item.Slug).ToList();
+        var tagsBySlug = await dbContext.Tags
+            .Where(tag => slugs.Contains(tag.Slug))
+            .ToDictionaryAsync(tag => tag.Slug);
+
+        foreach (var item in normalized)
         {
-            var slug = PostSlugger.CreateBaseSlug(tagName, "tag");
-            var tag = await dbContext.Tags.SingleOrDefaultAsync(item => item.Slug == slug);
-            if (tag is null)
+            if (!tagsBySlug.TryGetValue(item.Slug, out var tag))
             {
-                tag = new Tag { Name = tagName, Slug = slug };
+                tag = new Tag { Name = item.Name, Slug = item.Slug };
                 dbContext.Tags.Add(tag);
+                tagsBySlug[item.Slug] = tag;
             }
 
             post.PostTags.Add(new PostTag { Post = post, Tag = tag });
         }
+    }
+
+    private async Task SaveChangesWithTagSlugRetryAsync()
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync();
+        }
+        catch (DbUpdateException exception) when (IsTagSlugUniqueViolation(exception))
+        {
+            var addedTags = dbContext.ChangeTracker.Entries<Tag>()
+                .Where(entry => entry.State == EntityState.Added)
+                .ToList();
+            var slugs = addedTags.Select(entry => entry.Entity.Slug).ToList();
+            foreach (var entry in addedTags)
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            var existingTags = await dbContext.Tags
+                .Where(tag => slugs.Contains(tag.Slug))
+                .ToDictionaryAsync(tag => tag.Slug);
+            foreach (var entry in dbContext.ChangeTracker.Entries<PostTag>()
+                .Where(entry => entry.State == EntityState.Added))
+            {
+                if (entry.Entity.Tag is { } tag && existingTags.TryGetValue(tag.Slug, out var existingTag))
+                {
+                    entry.Entity.Tag = existingTag;
+                    entry.Entity.TagId = existingTag.Id;
+                }
+            }
+
+            await dbContext.SaveChangesAsync();
+        }
+    }
+
+    private static bool IsTagSlugUniqueViolation(DbUpdateException exception)
+    {
+        var message = exception.InnerException?.Message ?? exception.Message;
+        return message.Contains("IX_Tags_Slug", StringComparison.OrdinalIgnoreCase)
+            || (message.Contains("Tags", StringComparison.OrdinalIgnoreCase)
+                && message.Contains("Slug", StringComparison.OrdinalIgnoreCase)
+                && message.Contains("unique", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<IReadOnlyList<PostListItemResponse>> ToListResponsesAsync(IReadOnlyList<Post> posts)

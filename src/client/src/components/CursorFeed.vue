@@ -10,17 +10,17 @@ const props = defineProps<{
 }>()
 
 const posts = ref<PostListItem[]>([])
-const nextCursor = ref<number | null>(null)
+const nextCursor = ref<string | null>(null)
 const isLoading = ref(true)
 const isLoadingMore = ref(false)
 const errorMessage = ref('')
 
-async function load(cursor?: number): Promise<void> {
+async function load(cursor?: string): Promise<void> {
   if (cursor === undefined) isLoading.value = true
   else isLoadingMore.value = true
   errorMessage.value = ''
   try {
-    const suffix = cursor === undefined ? '' : `${props.endpoint.includes('?') ? '&' : '?'}cursor=${cursor}`
+    const suffix = cursor === undefined ? '' : `${props.endpoint.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`
     const response = await apiFetch<FeedResponse>(`${props.endpoint}${suffix}`)
     posts.value = cursor === undefined ? response.items : [...posts.value, ...response.items]
     nextCursor.value = response.nextCursor

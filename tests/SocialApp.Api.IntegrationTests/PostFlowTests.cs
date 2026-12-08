@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SocialApp.Application.Posts;
+using SocialApp.Application.Social;
 using SocialApp.Domain.Enums;
 
 namespace SocialApp.Api.IntegrationTests;
@@ -72,9 +73,9 @@ public class PostFlowTests : IClassFixture<IsolatedWebApplicationFactory>
         using var listResponse = await anonymousClient.GetAsync("/api/posts?kind=Article&tag=aspnet");
         var listErrorBody = await listResponse.Content.ReadAsStringAsync();
         Assert.True(listResponse.StatusCode == HttpStatusCode.OK, $"Expected OK but got {(int)listResponse.StatusCode}: {listErrorBody}");
-        var list = await listResponse.Content.ReadFromJsonAsync<List<PostListItemResponse>>(JsonOptions);
-        Assert.NotNull(list);
-        Assert.Contains(list, item => item.Id == published.Id);
+        var feed = await listResponse.Content.ReadFromJsonAsync<FeedResponse>(JsonOptions);
+        Assert.NotNull(feed);
+        Assert.Contains(feed.Items, item => item.Id == published.Id);
 
         using var tagsResponse = await anonymousClient.GetAsync("/api/tags");
         Assert.Equal(HttpStatusCode.OK, tagsResponse.StatusCode);

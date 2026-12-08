@@ -46,7 +46,7 @@ public class ApplicationDbContext(DbContextOptions options) : IdentityDbContext<
             entity.Property(post => post.EmbedId).HasMaxLength(200);
             entity.Property(post => post.CoverImageUrl).HasMaxLength(1000);
             entity.HasIndex(post => new { post.AuthorId, post.Slug }).IsUnique();
-            entity.HasIndex(post => new { post.Status, post.PublishedAt });
+            entity.HasIndex(post => new { post.Status, post.PublishedAt, post.Id });
             entity.HasOne<ApplicationUser>()
                 .WithMany()
                 .HasForeignKey(post => post.AuthorId)

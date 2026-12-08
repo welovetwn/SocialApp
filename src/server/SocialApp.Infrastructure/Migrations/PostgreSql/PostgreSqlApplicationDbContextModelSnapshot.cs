@@ -273,7 +273,7 @@ namespace SocialApp.Infrastructure.Migrations.PostgreSql
                     b.HasIndex("AuthorId", "Slug")
                         .IsUnique();
 
-                    b.HasIndex("Status", "PublishedAt");
+                    b.HasIndex("Status", "PublishedAt", "Id");
 
                     b.ToTable("Posts");
                 });

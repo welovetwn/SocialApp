@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
@@ -90,6 +92,19 @@ builder.Services.AddRateLimiter(options =>
         limiterOptions.PermitLimit = 10;
         limiterOptions.Window = TimeSpan.FromMinutes(1);
         limiterOptions.QueueLimit = 0;
+    });
+    options.AddPolicy("content", context =>
+    {
+        var partitionKey = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.Connection.RemoteIpAddress?.ToString()
+            ?? "anonymous";
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
     });
 });
 
@@ -204,6 +219,25 @@ if (app.Environment.IsDevelopment() && !hasClientBuild)
 
 app.MapControllers();
 app.MapHealthChecks("/health");
+app.MapGet("/health/db", async (HttpContext context, ApplicationDbContext dbContext) =>
+{
+    var expectedKey = context.RequestServices.GetRequiredService<IConfiguration>()["HealthCheck:DbAccessKey"];
+    var providedKey = context.Request.Headers["X-Health-Key"].ToString();
+    if (string.IsNullOrEmpty(expectedKey) || providedKey != expectedKey)
+    {
+        return Results.NotFound();
+    }
+
+    try
+    {
+        await dbContext.Database.ExecuteSqlRawAsync("SELECT 1");
+        return Results.Ok(new { status = "ok" });
+    }
+    catch (Exception)
+    {
+        return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Database health check failed.");
+    }
+});
 
 if (hasClientBuild)
 {

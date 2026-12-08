@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using SocialApp.Application.Posts;
 using SocialApp.Application.Social;
 using SocialApp.Domain.Enums;
+using SocialApp.Infrastructure.Persistence;
 
 namespace SocialApp.Api.IntegrationTests;
 
@@ -78,6 +81,56 @@ public class SocialFlowTests : IClassFixture<IsolatedWebApplicationFactory>
         var emptyFeed = await emptyFeedResponse.Content.ReadFromJsonAsync<FeedResponse>(JsonOptions);
         Assert.NotNull(emptyFeed);
         Assert.DoesNotContain(emptyFeed.Items, item => item.Id == post.Id);
+    }
+
+    [Fact]
+    public async Task FeedCursorPagination_DoesNotSkipPostsWithSamePublishedAt()
+    {
+        var authorHandle = await RegisterAsync(_client, "cursorauthor");
+        var first = await CreatePostAsync(_client);
+        var second = await CreatePostAsync(_client);
+        var third = await CreatePostAsync(_client);
+        var expectedIds = new[] { first.Id, second.Id, third.Id };
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var posts = await dbContext.Posts.Where(post => expectedIds.Contains(post.Id)).ToListAsync();
+            Assert.Equal(3, posts.Count);
+            var samePublishedAt = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+            foreach (var post in posts)
+            {
+                post.PublishedAt = samePublishedAt;
+            }
+            await dbContext.SaveChangesAsync();
+        }
+
+        using var readerClient = _factory.CreateClient();
+        await RegisterAsync(readerClient, "cursorreader");
+        using var followResponse = await SendJsonAsync(readerClient, HttpMethod.Post, $"/api/users/{authorHandle}/follow", new { });
+        Assert.Equal(HttpStatusCode.OK, followResponse.StatusCode);
+
+        var seenIds = new List<Guid>();
+        string? cursor = null;
+        for (var page = 0; page < 5; page++)
+        {
+            var url = "/api/feed/following?take=1" + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
+            using var response = await readerClient.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var feed = await response.Content.ReadFromJsonAsync<FeedResponse>(JsonOptions);
+            Assert.NotNull(feed);
+            Assert.Single(feed.Items);
+            Assert.DoesNotContain(feed.Items[0].Id, seenIds);
+            seenIds.Add(feed.Items[0].Id);
+            cursor = feed.NextCursor;
+            if (cursor is null) break;
+        }
+
+        Assert.Equal(3, seenIds.Count);
+        Assert.Equal(expectedIds.OrderBy(id => id), seenIds.OrderBy(id => id));
+
+        using var invalidCursorResponse = await readerClient.GetAsync("/api/feed/following?cursor=not-a-cursor");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidCursorResponse.StatusCode);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using SocialApp.Application.Posts;
 using SocialApp.Application.Social;
@@ -27,6 +28,7 @@ public class SocialController(
     }
 
     [HttpPost("posts/{postId:guid}/like")]
+    [EnableRateLimiting("content")]
     [Authorize]
     public async Task<ActionResult<object>> Like(Guid postId)
     {
@@ -45,6 +47,7 @@ public class SocialController(
     }
 
     [HttpDelete("posts/{postId:guid}/like")]
+    [EnableRateLimiting("content")]
     [Authorize]
     public async Task<ActionResult<object>> Unlike(Guid postId)
     {
@@ -60,6 +63,7 @@ public class SocialController(
     }
 
     [HttpPost("users/{handle}/follow")]
+    [EnableRateLimiting("content")]
     [Authorize]
     public async Task<ActionResult<FollowStateResponse>> Follow(string handle)
     {
@@ -80,6 +84,7 @@ public class SocialController(
     }
 
     [HttpDelete("users/{handle}/follow")]
+    [EnableRateLimiting("content")]
     [Authorize]
     public async Task<ActionResult<FollowStateResponse>> Unfollow(string handle)
     {
@@ -107,19 +112,19 @@ public class SocialController(
 
     [HttpGet("feed/latest")]
     [AllowAnonymous]
-    public Task<ActionResult<FeedResponse>> LatestFeed([FromQuery] long? cursor, [FromQuery] int take = 20)
+    public Task<ActionResult<FeedResponse>> LatestFeed([FromQuery] string? cursor, [FromQuery] int take = 20)
     {
         return GetFeed(cursor, take, null);
     }
 
     [HttpGet("feed/following")]
     [Authorize]
-    public Task<ActionResult<FeedResponse>> FollowingFeed([FromQuery] long? cursor, [FromQuery] int take = 20)
+    public Task<ActionResult<FeedResponse>> FollowingFeed([FromQuery] string? cursor, [FromQuery] int take = 20)
     {
         return GetFeed(cursor, take, userManager.GetUserId(User));
     }
 
-    private async Task<ActionResult<FeedResponse>> GetFeed(long? cursor, int take, string? followingUserId)
+    private async Task<ActionResult<FeedResponse>> GetFeed(string? cursor, int take, string? followingUserId)
     {
         take = Math.Clamp(take, 1, 50);
         var query = dbContext.Posts
@@ -132,14 +137,22 @@ public class SocialController(
                 follow.FollowerId == followingUserId && follow.FolloweeId == post.AuthorId));
         }
 
-        if (cursor.HasValue)
+        if (!string.IsNullOrWhiteSpace(cursor))
         {
-            var cursorTime = new DateTimeOffset(cursor.Value, TimeSpan.Zero);
-            query = query.Where(post => post.PublishedAt < cursorTime);
+            if (!FeedCursor.TryDecode(cursor, out var cursorTime, out var cursorPostId))
+            {
+                return BadRequest(new { error = "分頁 cursor 格式不正確。" });
+            }
+
+            var cursorPostIdText = cursorPostId.ToString();
+            query = query.Where(post =>
+                post.PublishedAt < cursorTime ||
+                (post.PublishedAt == cursorTime && post.Id.ToString().ToLower().CompareTo(cursorPostIdText) < 0));
         }
 
         var posts = await query
             .OrderByDescending(post => post.PublishedAt)
+            .ThenByDescending(post => post.Id.ToString().ToLower())
             .Take(take + 1)
             .Include(post => post.PostTags)
                 .ThenInclude(postTag => postTag.Tag)
@@ -148,8 +161,8 @@ public class SocialController(
         var hasMore = posts.Count > take;
         var page = posts.Take(take).ToList();
         var nextCursor = hasMore && page.LastOrDefault()?.PublishedAt is { } publishedAt
-            ? publishedAt.UtcDateTime.Ticks
-            : (long?)null;
+            ? FeedCursor.Encode(publishedAt, page[^1].Id)
+            : null;
 
         return Ok(new FeedResponse(await ToListResponsesAsync(page), nextCursor));
     }

@@ -11,6 +11,7 @@ import PostList from '../components/PostList.vue'
     <PostList
       kind="Vlog"
       empty-text="目前還沒有公開 Vlog。"
+      paged
     />
   </section>
 </template>

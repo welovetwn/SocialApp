@@ -18,7 +18,8 @@ public class IsolatedWebApplicationFactory : WebApplicationFactory<Program>
             {
                 ["Database:Provider"] = "Sqlite",
                 ["ConnectionStrings:Sqlite"] = $"Data Source={_databasePath}",
-                ["Database:ApplyMigrations"] = "true"
+                ["Database:ApplyMigrations"] = "true",
+                ["HealthCheck:DbAccessKey"] = "integration-health-key"
             });
         });
     }

@@ -20,32 +20,20 @@
 
 建議優先順序：最高。
 
-### 2. Tag slug 加上唯一索引與衝突處理
+### 2. Tag slug 加上唯一索引與衝突處理 ✅ 已完成
 
-目前 `Tag.Slug` 邏輯上應該唯一，但資料庫沒有明確唯一限制。若未來同時建立相同 tag，可能產生重複 slug。
+已實作：
 
-建議：
+- `Tags.Slug` unique index 原本已存在於 model，確認無需補建
+- `ReplaceTagsAsync` 改為先以 slug 去重、單次查詢既有 tags
+- 新增 `SaveChangesWithTagSlugRetryAsync`：偵測 Tag slug unique violation 時，detach 衝突的新 Tag、重新查詢既存 tag 並重導 `PostTag` 關聯後重試
+- 整合測試涵蓋同請求 slug 衝突 dedupe 與跨請求並發建立相同 tag
 
-- `Tags.Slug` 加 unique index
-- 建立 tag 時處理 unique constraint race condition
-- 若發生既存 tag，重新讀取而不是失敗
+### 3. Feed cursor pagination 改成 composite cursor ✅ 已完成
 
-這是 hashtag 功能目前最值得補的資料一致性問題。
+~~目前 feed cursor 只用 `PublishedAt` ticks。若多篇內容同時間發佈，可能出現某篇內容被跳過、順序不穩定。~~
 
-### 3. Feed cursor pagination 改成 composite cursor
-
-目前 feed cursor 只用 `PublishedAt` ticks。若多篇內容同時間發佈，可能出現：
-
-- 某篇內容被跳過
-- 順序不穩定
-
-建議改成：
-
-```text
-cursor = publishedAtTicks + postId
-```
-
-並用 `(PublishedAt, Id)` 做穩定排序。
+已實作：cursor 改為 `(publishedAtTicks, postId)` 編碼的 Base64URL 字串（`FeedCursor.Encode`），feed 查詢用 `(PublishedAt, Id)` 雙鍵排序（Id 統一小寫比較，避免 GUID 大小寫/collation 差異），非法 cursor 回 400。`FeedResponse.NextCursor` 型別改為 `string`，前端同步更新。新增單元測試與整合測試驗證同時間內容不重複、不遺漏。
 
 ### 4. 重新檢查 Forwarded Headers 安全設定
 
@@ -73,55 +61,32 @@ Database__ApplyMigrations=true
 - 但部署文件明確記錄
 - 正式資料庫先有 backup/rollback 策略
 
-### 6. 補 `/health/db` 或部署診斷端點
+### 6. 補 `/health/db` 或部署診斷端點 ✅ 已完成
 
-目前只有 `/health`，無法區分：
-
-- app 活著但 DB 掛掉
-- app 與 DB 都正常
-
-建議加一個受保護的 `/health/db`，例如需要部署用 secret header，不要公開給匿名使用者。
+已新增 `GET /health/db`：需要 `X-Health-Key` header 與設定 `HealthCheck:DbAccessKey` 相符，否則回 404（不暴露端點存在）；通過時執行 `SELECT 1` 驗證 DB 連線。整合測試涵蓋無 key、錯 key、正確 key 三種情境。部署時於環境變數設定 `HealthCheck__DbAccessKey`。
 
 ## B. Hashtag 功能還可改善
 
-### 1. 標籤輸入改成 autocomplete
+### 1. 標籤輸入改成 autocomplete ✅ 已完成
 
-目前是逗號輸入字串，例如：
+已實作：
 
-```text
-Markdown, 測試
-```
+- `GET /api/tags` 新增 `q` 參數（名稱/slug 不分大小寫篩選）
+- 編輯器標籤輸入框：輸入最後一段（逗號分隔後）時即時顯示既有標籤建議（200ms debounce），點選後套用為該段內容
+- 未來可再進一步改為 tag chip 鍵盤操作（backlog 保留）
 
-可改善為：
+### 2. `/tags/:slug` 加入分頁 ✅ 已完成
 
-- 輸入時顯示既有標籤
-- 避免使用者建立 `csharp`、`CSharp`、`c sharp` 這類分散標籤
-- 支援鍵盤新增/刪除 tag chip
+已實作：
 
-### 2. `/tags/:slug` 加入分頁
+- `GET /api/posts` 改回傳 `{ items, nextCursor }`，支援與 feed 相同的 composite cursor（`(PublishedAt, Id)`）
+- `PostList` 新增 `paged` 模式與「載入更多」按鈕
+- `/tags/:slug`、文章、Vlog、Profile 作者內容列表皆已改用分頁
+- kind filter 與 sort 選項可列後續項目
 
-目前標籤內容頁背後使用 `/api/posts?tag=...`，最多只拿固定數量，沒有 cursor pagination。
+### 3. 首頁或側欄顯示熱門標籤 ✅ 已完成
 
-若某個 hashtag 有很多內容，之後會需要：
-
-- 「載入更多」
-- kind filter：全部/文章/Vlog/短文
-- sort：最新/熱門
-
-### 3. 首頁或側欄顯示熱門標籤
-
-現在 `/tags` 是獨立頁，但使用者未必會主動進去。
-
-可以在首页加：
-
-```text
-熱門標籤
-#Markdown 3
-#youtube 2
-#dotnet 1
-```
-
-這會讓 hashtag 分類真正變成內容導覽入口。
+首頁「最新動態」上方新增「熱門標籤」區塊：取 `/api/tags?take=8`，顯示 `#名稱 數量` chip，可點擊進入該標籤頁。
 
 ### 4. 處理標籤顯示大小寫
 
@@ -135,20 +100,16 @@ Markdown, 測試
 
 ## C. 安全性與濫用防護
 
-### 1. 發文/留言也應加 rate limiting
+### 1. 發文/留言也應加 rate limiting ✅ 已完成
 
-目前只有 auth endpoint 有 rate limiting。正式社群系統容易被刷：
+已新增 `content` rate limit policy：依登入使用者 ID（未登入則依 IP）固定視窗 20 次/分鐘，超出回 429。已套用於：
 
-- 大量註冊後發文
-- 洗留言
-- 洗 like/unlike
-- 建立大量 tags
+- `POST /api/posts`（發文）
+- `PUT /api/posts/{id}`（編輯）
+- `DELETE /api/posts/{id}`（封存）
+- `POST /api/posts/{id}/comments`（留言）
 
-建議加：
-
-- 每使用者每分鐘發文限制
-- 每使用者每分鐘留言限制
-- 每 IP 基本限制
+既有 `auth` policy 維持不變。like/unlike 與 follow/unfollow 亦已套用 `content` policy（第二輪）。
 
 ### 2. Email 確認與密碼重設
 
@@ -186,17 +147,15 @@ Markdown, 測試
 
 Social feed 已有一部分優化，但 PostsController 仍可改善。
 
-### 2. 補齊 index 檢查
+### 2. 補齊 index 檢查 ✅ 已完成（本輪範圍）
 
-目前有一些索引，但正式化前應完整檢查：
+檢查結果：
 
-- `Tags.Slug` unique
-- `Posts.Status + PublishedAt + Id`
-- `PostTags.TagId + PostId`
-- `Comments.PostId + CreatedAt`
-- `Follows.FolloweeId/FollowerId`
+- `Tags.Slug` unique index：原本已存在
+- `Posts.Status + PublishedAt + Id`：已由 `(Status, PublishedAt)` 擴充為三欄複合索引，支援 feed composite cursor
+- `PostTags.TagId + PostId`、`Comments.PostId + CreatedAt`、Follows indexes：原本已存在，無需補建
 
-EF migrations 要同步 SQLite/SQL Server/PostgreSQL。
+已為三套 provider 產生 migration：`PostStatusPublishedAtIdIndex`（SQLite / SQL Server / PostgreSQL），皆為 drop 舊 index + 建三欄 index。
 
 ## E. 測試與維護
 

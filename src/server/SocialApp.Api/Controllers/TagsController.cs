@@ -13,7 +13,7 @@ public class TagsController(ApplicationDbContext dbContext) : ControllerBase
 {
     [HttpGet]
     [AllowAnonymous]
-    public async Task<ActionResult<IReadOnlyList<TagSummaryResponse>>> GetTags([FromQuery] int take = 100)
+    public async Task<ActionResult<IReadOnlyList<TagSummaryResponse>>> GetTags([FromQuery] string? q, [FromQuery] int take = 100)
     {
         take = Math.Clamp(take, 1, 200);
         var tagCounts = await dbContext.PostTags
@@ -30,6 +30,9 @@ public class TagsController(ApplicationDbContext dbContext) : ControllerBase
             .ToListAsync();
 
         var tags = tagEntities
+            .Where(tag => string.IsNullOrWhiteSpace(q)
+                || tag.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || tag.Slug.Contains(q, StringComparison.OrdinalIgnoreCase))
             .Select(tag => new TagSummaryResponse(
                 tag.Name,
                 tag.Slug,

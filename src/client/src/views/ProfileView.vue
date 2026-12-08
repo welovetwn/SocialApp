@@ -136,6 +136,7 @@ async function toggleFollow(): Promise<void> {
       <PostList
         :endpoint="`/api/posts?author=${encodeURIComponent(handle)}`"
         empty-text="這個使用者目前沒有公開內容。"
+        paged
       />
     </template>
   </section>
