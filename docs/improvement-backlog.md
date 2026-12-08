@@ -45,21 +45,9 @@
 - 是否能限制 trusted proxy
 - HTTPS redirect 是否正確
 
-### 5. 決定 production 是否自動套用 migrations
+### 5. 決定 production 是否自動套用 migrations ✅ 策略已文件化
 
-目前規劃為：
-
-```text
-Database__ApplyMigrations=true
-```
-
-優點是部署方便；缺點是多人/多 instance 或未來 schema 改壞時風險較高。
-
-建議至少：
-
-- 第一版可以保留 true
-- 但部署文件明確記錄
-- 正式資料庫先有 backup/rollback 策略
+策略與操作步驟已寫入 `docs/database-migrations.md`：三套 provider 各自獨立 migration 目錄、新增 migration 指令、`ApplyMigrations` 自動/手動兩種 production 模式與上線前檢查清單。現行維持自動套用；未來多 instance 或嚴謹上線時改手動 SQL script。
 
 ### 6. 補 `/health/db` 或部署診斷端點 ✅ 已完成
 
@@ -135,17 +123,9 @@ Database__ApplyMigrations=true
 
 ## D. 效能與資料庫
 
-### 1. Post list 查詢改用 projection
+### 1. Post list 查詢改用 projection ✅ 已完成（第三輪）
 
-目前部分查詢會 `Include` likes/comments/tags 後在 memory 計算。內容多時效能會變差。
-
-建議逐漸改成 SQL projection：
-
-- like count 用 subquery/group
-- comment count 用 subquery/group
-- tags 用必要 projection
-
-Social feed 已有一部分優化，但 PostsController 仍可改善。
+`PostsController` 公開列表與 `mine` 列表已改用 `PostListProjection.Selector`（`PostListRow`）：like/comment count 以 SQL subquery 計算、tags 以 projection 選取，不再 Include 整批 likes/comments/tag entities 於記憶體計數。Social feed 原本已是 batched group count。詳細頁查詢為單單筆，維持原方式。
 
 ### 2. 補齊 index 檢查 ✅ 已完成（本輪範圍）
 

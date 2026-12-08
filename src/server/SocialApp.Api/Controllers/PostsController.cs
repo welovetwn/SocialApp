@@ -25,6 +25,7 @@ public class PostsController(
         [FromQuery] string? tag,
         [FromQuery] string? author,
         [FromQuery] string? cursor,
+        [FromQuery] string? sort,
         [FromQuery] int take = 30)
     {
         take = Math.Clamp(take, 1, 50);
@@ -50,6 +51,18 @@ public class PostsController(
                 profile.UserId == post.AuthorId && profile.Handle == normalizedHandle));
         }
 
+        var sortPopular = string.Equals(sort, "popular", StringComparison.OrdinalIgnoreCase);
+        if (sortPopular)
+        {
+            var popularRows = await query
+                .OrderByDescending(post => post.Likes.Count())
+                .ThenByDescending(post => post.PublishedAt)
+                .Take(take)
+                .Select(PostListProjection.Selector)
+                .ToListAsync();
+            return Ok(new FeedResponse(await ToListResponsesAsync(popularRows), null));
+        }
+
         if (!string.IsNullOrWhiteSpace(cursor))
         {
             if (!FeedCursor.TryDecode(cursor, out var cursorTime, out var cursorPostId))
@@ -63,19 +76,15 @@ public class PostsController(
                 (post.PublishedAt == cursorTime && post.Id.ToString().ToLower().CompareTo(cursorPostIdText) < 0));
         }
 
-        var posts = await query
-            .AsSplitQuery()
+        var rows = await query
             .OrderByDescending(post => post.PublishedAt)
             .ThenByDescending(post => post.Id.ToString().ToLower())
             .Take(take + 1)
-            .Include(post => post.Likes)
-            .Include(post => post.Comments)
-            .Include(post => post.PostTags)
-                .ThenInclude(postTag => postTag.Tag)
+            .Select(PostListProjection.Selector)
             .ToListAsync();
 
-        var hasMore = posts.Count > take;
-        var page = hasMore ? posts.Take(take).ToList() : posts;
+        var hasMore = rows.Count > take;
+        var page = hasMore ? rows.Take(take).ToList() : rows;
         var nextCursor = hasMore && page.LastOrDefault()?.PublishedAt is { } publishedAt
             ? FeedCursor.Encode(publishedAt, page[^1].Id)
             : null;
@@ -87,19 +96,15 @@ public class PostsController(
     public async Task<ActionResult<IReadOnlyList<PostListItemResponse>>> GetMyPosts()
     {
         var userId = GetRequiredUserId();
-        var posts = await dbContext.Posts
+        var rows = await dbContext.Posts
             .AsNoTracking()
-            .AsSplitQuery()
             .Where(post => post.AuthorId == userId)
             .OrderByDescending(post => post.UpdatedAt)
             .Take(100)
-            .Include(post => post.Likes)
-            .Include(post => post.Comments)
-            .Include(post => post.PostTags)
-                .ThenInclude(postTag => postTag.Tag)
+            .Select(PostListProjection.Selector)
             .ToListAsync();
 
-        return Ok(await ToListResponsesAsync(posts));
+        return Ok(await ToListResponsesAsync(rows));
     }
 
     [HttpGet("{id:guid}")]
@@ -368,6 +373,9 @@ public class PostsController(
         }
         catch (DbUpdateException exception) when (IsTagSlugUniqueViolation(exception))
         {
+            var postTagSlugs = dbContext.ChangeTracker.Entries<PostTag>()
+                .Where(entry => entry.State == EntityState.Added && entry.Entity.Tag is not null)
+                .ToDictionary(entry => entry.Entity, entry => entry.Entity.Tag!.Slug);
             var addedTags = dbContext.ChangeTracker.Entries<Tag>()
                 .Where(entry => entry.State == EntityState.Added)
                 .ToList();
@@ -380,13 +388,19 @@ public class PostsController(
             var existingTags = await dbContext.Tags
                 .Where(tag => slugs.Contains(tag.Slug))
                 .ToDictionaryAsync(tag => tag.Slug);
-            foreach (var entry in dbContext.ChangeTracker.Entries<PostTag>()
-                .Where(entry => entry.State == EntityState.Added))
+            foreach (var (postTag, slug) in postTagSlugs)
             {
-                if (entry.Entity.Tag is { } tag && existingTags.TryGetValue(tag.Slug, out var existingTag))
+                if (!existingTags.TryGetValue(slug, out var existingTag))
                 {
-                    entry.Entity.Tag = existingTag;
-                    entry.Entity.TagId = existingTag.Id;
+                    continue;
+                }
+
+                postTag.Tag = existingTag;
+                postTag.TagId = existingTag.Id;
+                var postTagEntry = dbContext.Entry(postTag);
+                if (postTagEntry.State != EntityState.Added)
+                {
+                    postTagEntry.State = EntityState.Added;
                 }
             }
 
@@ -403,31 +417,26 @@ public class PostsController(
                 && message.Contains("unique", StringComparison.OrdinalIgnoreCase));
     }
 
-    private async Task<IReadOnlyList<PostListItemResponse>> ToListResponsesAsync(IReadOnlyList<Post> posts)
+    private async Task<IReadOnlyList<PostListItemResponse>> ToListResponsesAsync(IReadOnlyList<PostListRow> rows)
     {
-        var profiles = await LoadProfilesAsync(posts.Select(post => post.AuthorId));
-        return posts.Select(post =>
-        {
-            var author = ToAuthorResponse(profiles.GetValueOrDefault(post.AuthorId), post.AuthorId);
-            var tags = GetTags(post);
-            return new PostListItemResponse(
-                post.Id,
-                post.Kind,
-                post.Title,
-                post.Slug,
-                post.Summary,
-                post.CoverImageUrl,
-                post.EmbedProvider,
-                post.EmbedUrl,
-                post.Status,
-                post.PublishedAt,
-                post.CreatedAt,
-                post.UpdatedAt,
-                author,
-                tags,
-                post.Likes.Count,
-                post.Comments.Count(comment => comment.Status == CommentStatus.Visible));
-        }).ToList();
+        var profiles = await LoadProfilesAsync(rows.Select(row => row.AuthorId));
+        return rows.Select(row => new PostListItemResponse(
+            row.Id,
+            row.Kind,
+            row.Title,
+            row.Slug,
+            row.Summary,
+            row.CoverImageUrl,
+            row.EmbedProvider,
+            row.EmbedUrl,
+            row.Status,
+            row.PublishedAt,
+            row.CreatedAt,
+            row.UpdatedAt,
+            ToAuthorResponse(profiles.GetValueOrDefault(row.AuthorId), row.AuthorId),
+            row.Tags,
+            row.LikeCount,
+            row.CommentCount)).ToList();
     }
 
     private async Task<PostDetailResponse> ToDetailResponseAsync(Post post)

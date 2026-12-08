@@ -83,6 +83,10 @@ public class TagSlugTests : IClassFixture<IsolatedWebApplicationFactory>
         var secondPost = await secondResponse.Content.ReadFromJsonAsync<PostDetailResponse>(JsonOptions);
         Assert.NotNull(firstPost);
         Assert.NotNull(secondPost);
+        var firstBody = await firstResponse.Content.ReadAsStringAsync();
+        var secondBody = await secondResponse.Content.ReadAsStringAsync();
+        Assert.True(firstPost.Tags.Count > 0, $"firstPost tags empty. Body: {firstBody}");
+        Assert.True(secondPost.Tags.Count > 0, $"secondPost tags empty. Body: {secondBody}");
         Assert.Equal(firstPost.Tags[0].Slug, secondPost.Tags[0].Slug);
 
         using var scope = _factory.Services.CreateScope();
