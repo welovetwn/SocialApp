@@ -104,11 +104,16 @@ foreach (var provider in new[] { "Google", "Facebook" })
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("auth", limiterOptions =>
+    options.AddPolicy("auth", context =>
     {
-        limiterOptions.PermitLimit = 10;
-        limiterOptions.Window = TimeSpan.FromMinutes(1);
-        limiterOptions.QueueLimit = 0;
+        var partitionKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
     });
     options.AddPolicy("content", context =>
     {
@@ -133,7 +138,21 @@ var forwardedHeadersOptions = new ForwardedHeadersOptions
 };
 forwardedHeadersOptions.KnownIPNetworks.Clear();
 forwardedHeadersOptions.KnownProxies.Clear();
+forwardedHeadersOptions.ForwardLimit = 10;
 app.UseForwardedHeaders(forwardedHeadersOptions);
+
+// Cloudflare 會覆寫 CF-Connecting-IP 為真實用戶端 IP（無法被用戶端偽造），
+// 在 CF 後方時優先採用，確保 rate limiting 依真實用戶 IP 分割。
+app.Use(async (context, next) =>
+{
+    var cfConnectingIp = context.Request.Headers["CF-Connecting-IP"].FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(cfConnectingIp) && System.Net.IPAddress.TryParse(cfConnectingIp.Trim(), out var ip))
+    {
+        context.Connection.RemoteIpAddress = ip;
+    }
+
+    await next();
+});
 
 if (app.Configuration.GetValue("Database:ApplyMigrations", true))
 {

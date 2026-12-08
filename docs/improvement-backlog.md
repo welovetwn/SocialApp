@@ -151,3 +151,10 @@ Google 與 Facebook OAuth 皆已串接並部署上線（2025-12-08驗證通過�
 6. 再做 tag autocomplete、熱門標籤與 UX 強化
 
 目前最值得馬上做的是：Tag slug 資料一致性、feed cursor 穩定性、GearHost 實際部署。
+
+## 補充紀錄（2026-12-08）
+
+- ✅ Forwarded Headers 驗證完成：發現 `ForwardLimit` 預設值 1 導致只取 proxy IP，已改為 10 並加入 `CF-Connecting-IP` 優先機制（Cloudflare 覆寫、用戶無法偽造）。
+- ✅ 修復 `auth` rate limiter 原本為全域共用（10 次/分鐘全站共用）的設計缺陷，改為依用戶端 IP 分割。
+- ⚠️ GearHost Hobby（免費）方案磁碟 100MB，AI Publish 版本留存會佔滿配額；瘦身發佈包（修剪 x86/SQLite/MSAL native，zip 7.1MB）後仍受舊版本限制，需清理舊版本、升級方案或改用 CI/API 部署。
+
