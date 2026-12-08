@@ -10,6 +10,10 @@
     "build": "dotnet build SocialApp.sln && npm.cmd --prefix src/client run build",
     "test": "dotnet test SocialApp.sln && npm.cmd --prefix src/client run test",
     "publish": "node scripts/publish.mjs",
-    "smoke:production": "node scripts/smoke-production.mjs"
+    "smoke:production": "node scripts/smoke-production.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }

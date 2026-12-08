@@ -76,15 +76,9 @@
 
 首頁「最新動態」上方新增「熱門標籤」區塊：取 `/api/tags?take=8`，顯示 `#名稱 數量` chip，可點擊進入該標籤頁。
 
-### 4. 處理標籤顯示大小寫
+### 4. 處理標籤顯示大小寫 ✅ 已定案
 
-例如使用者建立 `markdown` 與 `Markdown`，目前 slug 相同會共用同一個 Tag，但顯示名稱會保留第一次建立的形式。
-
-這是可以接受的設計，但需要明確決定：
-
-- 保留第一次建立名稱
-- 或統一小寫
-- 或保留最常使用名稱
+決策：**保留第一次建立的顯示名稱**。理由：slug 已不分大小寫去重（`markdown`/`Markdown` 共用同一 Tag），保留首次名稱最接近使用者第一次看到標籤的樣貌，且實作成本為零（現行行為）。後續若要改為「最常使用名稱」可在 `ReplaceTagsAsync` 依既有 tag PostTags 數量更新 `Name`，列入未來可選項目。
 
 ## C. 安全性與濫用防護
 
@@ -139,16 +133,9 @@
 
 ## E. 測試與維護
 
-### 1. 增加真正的 browser smoke test 腳本
+### 1. 增加真正的 browser smoke test 腳本 ✅ 已完成（初版）
 
-目前是手動用瀏覽器驗證。建議之後補 Playwright 或類似工具，自動驗證：
-
-- 登入
-- 發文
-- hashtag 分類
-- 留言
-- 追蹤
-- production build smoke
+已導入 Playwright（`@playwright/test` + Chromium）：`playwright.config.ts` 以 `npm.cmd run dev` 為 webServer（`reuseExistingServer`），測試位於 `e2e/smoke.spec.ts`，涵蓋首頁載入、API 註冊 + UI 發文（含 tag chip）+ 標籤分類頁導覽、詳細頁按讚/收回讚。執行 `npm.cmd run test:e2e`（3 tests）。後續可再補留言、追蹤、production build smoke。
 
 ### 2. 建立版本控制檢查點
 
