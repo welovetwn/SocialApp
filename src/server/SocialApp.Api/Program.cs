@@ -73,15 +73,32 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
 });
 
-var googleClientId = builder.Configuration["Authentication:Google:ClientId"];
-var googleClientSecret = builder.Configuration["Authentication:Google:ClientSecret"];
-if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(googleClientSecret))
+var authenticationBuilder = builder.Services.AddAuthentication();
+foreach (var provider in new[] { "Google", "Facebook" })
 {
-    builder.Services.AddAuthentication().AddGoogle(options =>
+    var clientId = builder.Configuration[$"Authentication:{provider}:ClientId"];
+    var clientSecret = builder.Configuration[$"Authentication:{provider}:ClientSecret"];
+    if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
     {
-        options.ClientId = googleClientId;
-        options.ClientSecret = googleClientSecret;
-    });
+        continue;
+    }
+
+    if (provider == "Google")
+    {
+        authenticationBuilder.AddGoogle(options =>
+        {
+            options.ClientId = clientId;
+            options.ClientSecret = clientSecret;
+        });
+    }
+    else if (provider == "Facebook")
+    {
+        authenticationBuilder.AddFacebook(options =>
+        {
+            options.AppId = clientId;
+            options.AppSecret = clientSecret;
+        });
+    }
 }
 
 builder.Services.AddRateLimiter(options =>

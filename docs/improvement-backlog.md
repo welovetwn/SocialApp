@@ -105,15 +105,9 @@
 
 若 GearHost email 不好設定，可先使用 SMTP 或外部服務。
 
-### 3. Google OAuth 完成實際設定
+### 3. ~~Google OAuth 完成實際設定~~ ✅ 已完成
 
-現在 Google provider 已有程式支援，但沒有真实 client id/secret。
-
-若要用第三方登入，需要：
-
-- Google Cloud OAuth client
-- production redirect URL
-- GearHost 環境變數設定
+Google 與 Facebook OAuth 皆已串接並部署上線（2025-12-08驗證通過）。provider 註冊已改為泛用模式，新增 provider 只需安裝套件並加設定。
 
 ## D. 效能與資料庫
 

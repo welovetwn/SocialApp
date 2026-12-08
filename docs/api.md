@@ -84,7 +84,7 @@ Request：
 
 ### `GET /api/auth/external-providers`
 
-回傳目前已設定的外部登入 providers。未設定 Google client id/secret 時通常為空陣列。
+回傳目前已設定的外部登入 providers（例如 Google、Facebook）。後端掃描 `Authentication:{Provider}:ClientId/ClientSecret` 設定，有值才啟用；皆未設定時回傳空陣列。
 
 ### `GET /api/auth/external/{provider}`
 

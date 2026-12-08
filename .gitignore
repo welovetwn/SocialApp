@@ -502,3 +502,4 @@ Thumbs.db
 .vscode/
 .devin/config.local.json
 playwright-report/
+.devin/mcp_config.local.json
