@@ -11,7 +11,8 @@
     "test": "dotnet test SocialApp.sln && npm.cmd --prefix src/client run test",
     "publish": "node scripts/publish.mjs",
     "smoke:production": "node scripts/smoke-production.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "deploy:gearhost": "node scripts/deploy-gearhost.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2"
